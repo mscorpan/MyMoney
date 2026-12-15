@@ -1,0 +1,76 @@
+name: Build MyMoney
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.MYMONEY_KS_PASS != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Put the app page into Android assets (link and key come from secrets, never from the repo)
+        env:
+          MYMONEY_CONFIG: ${{ secrets.MYMONEY_CONFIG }}
+        run: |
+          mkdir -p android/app/src/main/assets
+          python3 - <<'PY'
+          import os
+          cfg = (os.environ.get("MYMONEY_CONFIG") or "").split()
+          url = cfg[0] if len(cfg) > 0 else ""
+          key = cfg[1] if len(cfg) > 1 else ""
+          s = open("web/index.html", encoding="utf-8").read()
+          s = s.replace("__MYMONEY_API_URL__", url).replace("__MYMONEY_API_KEY__", key)
+          open("android/app/src/main/assets/index.html", "w", encoding="utf-8").write(s)
+          print("config:", "ok" if url and key else "missing (app will ask for the link)")
+          PY
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build APK
+        working-directory: android
+        env:
+          MYMONEY_KS_PASS: ${{ secrets.MYMONEY_KS_PASS }}
+          MYMONEY_KS_FILE: ${{ runner.temp }}/mymoney.jks
+        run: |
+          CODE=$(( ${{ github.run_number }} + 10 ))
+          if [ -z "$MYMONEY_KS_PASS" ]; then
+            echo "::warning::No signing secrets yet (MYMONEY_KEYSTORE, MYMONEY_KS_PASS): compile check only, no release"
+            gradle --no-daemon assembleDebug
+            exit 0
+          fi
+          echo "${{ secrets.MYMONEY_KEYSTORE }}" | base64 -d > "$MYMONEY_KS_FILE"
+          gradle --no-daemon assembleRelease -PversionCode=$CODE -PversionName=2.0.${{ github.run_number }}
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+
+      - name: Collect APK
+        if: ${{ env.HAS_KEY == 'true' }}
+        run: cp android/app/build/outputs/apk/release/app-release.apk MyMoney.apk
+
+      - name: Publish release (used by in-app auto-update)
+        if: ${{ env.HAS_KEY == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.CODE }}
+          name: "2.0.${{ github.run_number }}"
+          body: ${{ github.event.head_commit.message }}
+          files: MyMoney.apk
+          make_latest: true
