@@ -38,6 +38,29 @@
   .btn{width:100%;margin-top:14px;padding:14px;border:0;border-radius:12px;background:var(--acc);color:#fff;font:inherit;font-weight:700;font-size:16px}
   .btn.sec{background:var(--acc2);color:var(--acc)}
   .day{border-bottom:1px solid var(--line);padding:10px 0}
+  /* История в виде таблицы, как в Google Таблице */
+  .hhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px} .hhead h3{margin:0;flex:1}
+  .hhead .seg{margin:0}
+  .hhead select{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+  .tbox{overflow:auto;max-height:calc(100vh - 250px);border:1px solid var(--line);border-radius:10px}
+  table.ht{border-collapse:separate;border-spacing:0;font-size:13px;width:100%;table-layout:fixed}
+  .ht th,.ht td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px 6px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+  .ht thead th{position:sticky;top:0;z-index:3;background:var(--acc2);color:var(--ink);font-weight:600;white-space:normal;text-align:center;vertical-align:top;line-height:1.2;font-size:12px;height:46px}
+  .ht tr.tot th,.ht tr.tot td{position:sticky;top:46px;vertical-align:middle;z-index:3;background:#fef3c7;font-weight:700;color:#1c2321}
+  .ht tr.tot td.ex{color:#b4483c}
+  .ht .dt{position:sticky;left:0;z-index:2;background:var(--card);text-align:left;font-weight:600}
+  .ht thead .dt,.ht tr.tot .dt{z-index:4}
+  .ht thead .dt{background:var(--acc2)} .ht tr.tot .dt{background:#fef3c7}
+  .ht td.inc{color:var(--green)} .ht td.sum{font-weight:700} .ht td.bal{font-weight:700;color:var(--acc)} .ht td.bal.neg{color:var(--red)}
+  .ht .rs{position:sticky;right:112px;z-index:2;background:var(--card);border-left:1px solid var(--line)} .ht .rb{position:sticky;right:0;z-index:2;background:var(--card)}
+  .ht thead .rs,.ht thead .rb{background:var(--acc2);z-index:4} .ht tr.tot .rs,.ht tr.tot .rb{z-index:4} .ht tr.today .rs,.ht tr.today .rb{background:#eef0ef}
+  .ht thead th{hyphens:auto;overflow-wrap:anywhere;text-overflow:clip}
+  .ht td.cm{text-align:center;white-space:normal;overflow-wrap:anywhere;color:var(--mute)}
+  .ht tr.today td,.ht tr.today .dt{background:#eef0ef}
+  .ht td.e{cursor:pointer} .ht td.e:active{background:var(--acc2)}
+  .ht td input{width:100%;padding:3px 4px;border:1px solid var(--acc);border-radius:4px;font:inherit;text-align:right}
+  .ht td.cm input{text-align:center}
+  @media (prefers-color-scheme:dark){.ht tr.tot th,.ht tr.tot td,.ht tr.tot .dt,.ht tr.tot .rs,.ht tr.tot .rb{background:#3b3416;color:#f3e7b3}.ht tr.today td,.ht tr.today .dt,.ht tr.today .rs,.ht tr.today .rb{background:#242b28}}
   .day:last-child{border-bottom:0}
   .dh{display:flex;justify-content:space-between;align-items:baseline}
   .dh b{font-size:15px} .dh span{font-size:13px;color:var(--mute)}
@@ -182,7 +205,13 @@
 
   <!-- История -->
   <section class="view" id="v-hist">
-    <div class="card"><h3>По дням (нажмите на день, чтобы изменить)</h3><div id="days"></div></div>
+    <div class="card">
+      <div class="hhead"><h3 id="hTitle">По дням</h3>
+        <select id="hMonth" onchange="renderDays()" aria-label="Месяц"></select>
+        <div class="seg"><button class="chip" id="hvT" onclick="setHView('table')">Таблица</button><button class="chip" id="hvL" onclick="setHView('list')">Список</button></div>
+      </div>
+      <div id="days"></div>
+    </div>
   </section>
 
   <!-- Сейф -->
@@ -279,7 +308,7 @@ const todayIso = () => { const d = new Date(); d.setMinutes(d.getMinutes()-d.get
 const ls = {get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2200)}
-function go(v){document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='add')setTimeout(()=>document.getElementById('fAmount').focus(),50)}
+function go(v){document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='add')setTimeout(()=>document.getElementById('fAmount').focus(),50);if(v==='hist')fitTable()}
 
 const API_KEY='__MYMONEY_API_KEY__';
 const DEFAULT_URL='__MYMONEY_API_URL__';
@@ -469,12 +498,24 @@ function renderMonths(){
       <div class="mdet">${det}</div></div>`}).join('');
 }
 
+let hView=null;
+function setHView(v){hView=v;ls.set('hb_hview',v);renderDays()}
 function renderDays(){
   const L = D.layout, box = document.getElementById('days');
-  const rows = D.rows.slice().reverse();
-  if(!rows.length){box.innerHTML='<p class="muted">Записей пока нет.</p>';return}
+  if(!hView) hView=ls.get('hb_hview', window.innerWidth>=840?'table':'list');
+  document.getElementById('hvT').classList.toggle('on',hView==='table');
+  document.getElementById('hvL').classList.toggle('on',hView==='list');
+  // месяцы для выбора
+  const sel=document.getElementById('hMonth'), months=[...new Set(D.rows.map(r=>r.date.slice(0,7)))].sort().reverse();
+  const cur=sel.value||months[0]||'';
+  sel.innerHTML=months.map(m=>`<option value="${m}">${MONTHS[+m.slice(5,7)-1]} ${m.slice(0,4)}</option>`).join('')+'<option value="all">Все дни</option>';
+  sel.value=months.includes(cur)||cur==='all'?cur:(months[0]||'all');
+  const all=D.rows.filter(r=>sel.value==='all'||r.date.startsWith(sel.value));
+  document.getElementById('hTitle').textContent=hView==='table'?'По дням (нажмите на ячейку, чтобы изменить)':'По дням (нажмите на день, чтобы изменить)';
+  if(!all.length){box.innerHTML='<p class="muted">Записей пока нет.</p>';return}
+  if(hView==='table') return renderTable(all);
+  const rows = all.slice().reverse();
   box.innerHTML = rows.map(r=>{
-    const d = new Date(r.date+'T12:00:00');
     const title = wdOf(r.date)+', '+eu(r.date);
     const parts = [];
     if(r.cells[L.incomeCol].v) parts.push('+'+fmt(r.cells[L.incomeCol].v)+' начисл.');
@@ -486,6 +527,43 @@ function renderDays(){
     return `<div class="day" id="d-${r.date}"><div class="dh" onclick="this.parentNode.classList.toggle('open')"><b>${title}</b><span>−${fmt(r.total)} · ост. ${r.balance==null?'—':fmt(r.balance)}</span></div>
       <div class="lines">${parts.join(' · ')||'нет записей'}${r.comment?'<br>💬 '+esc(r.comment):''}</div><div class="edit">${edit}</div></div>`;
   }).join('');
+}
+function renderTable(rows){
+  const L=D.layout, box=document.getElementById('days'), today=todayIso();
+  const cols=[{col:L.incomeCol,name:L.incomeName||'Начисления',k:'inc'}].concat(L.categories.map(c=>({col:c.col,name:c.name,k:''})));
+  const sum=c=>rows.reduce((a,r)=>a+(Number(r.cells[c].v)||0),0);
+  const tot=rows.reduce((a,r)=>a+(Number(r.total)||0),0);
+  const last=rows[rows.length-1];
+  const nCols=cols.length+3;
+  let h=`<table class="ht"><colgroup><col style="width:108px">${cols.map(()=>'<col style="width:84px">').join('')}<col style="width:150px"><col style="width:104px"><col style="width:112px"></colgroup>`;
+  h+='<thead><tr><th class="dt">Дата</th>'+cols.map(c=>`<th>${esc(c.name)}</th>`).join('')+'<th>Комментарий</th><th class="rs">Расходы за день</th><th class="rb">Баланс на конец дня</th></tr>';
+  h+='<tr class="tot"><th class="dt">Итого</th>'+cols.map(c=>{const v=sum(c.col);return `<td class="${c.k==='inc'?'':'ex'}">${v?fmt(v):''}</td>`}).join('')+`<td></td><td class="ex rs">${fmt(tot)}</td><td class="rb">${last&&last.balance!=null?fmt(last.balance):''}</td></tr></thead><tbody>`;
+  rows.forEach(r=>{
+    h+=`<tr class="${r.date===today?'today':''}"><th class="dt" scope="row">${wdOf(r.date)}, ${eu(r.date).slice(0,5)}</th>`;
+    cols.forEach(c=>{const v=r.cells[c.col].v; h+=`<td class="e ${c.k}" data-date="${r.date}" data-col="${c.col}">${v?fmt(v):''}</td>`});
+    h+=`<td class="e cm" data-date="${r.date}" data-col="${L.commentCol}">${esc(r.comment||'')}</td><td class="sum rs">${r.total?fmt(r.total):''}</td><td class="bal rb ${r.balance<0?'neg':''}">${r.balance==null?'':fmt(r.balance)}</td></tr>`;
+  });
+  const old=document.getElementById('tbox'), pos=old&&old.offsetHeight?[old.scrollTop,old.scrollLeft]:null;
+  box.innerHTML='<div class="tbox" id="tbox">'+h+'</tbody></table></div>';
+  if(pos){const t=document.getElementById('tbox');t.dataset.scrolled=1;requestAnimationFrame(()=>{t.scrollTop=pos[0];t.scrollLeft=pos[1]})}
+  const tb=document.getElementById('tbox'); fitTable();
+  tb.onclick=e=>{const td=e.target.closest('td.e'); if(!td||td.querySelector('input')) return; editTd(td)};
+}
+function fitTable(){
+  requestAnimationFrame(()=>{const tb=document.getElementById('tbox'); if(!tb||!tb.offsetHeight) return;
+    const h=tb.querySelector('thead tr').offsetHeight; tb.querySelectorAll('tr.tot th,tr.tot td').forEach(c=>c.style.top=h+'px');
+    if(!tb.dataset.scrolled){tb.scrollTop=tb.scrollHeight; tb.dataset.scrolled=1}});
+}
+function editTd(td){
+  const L=D.layout, r=D.rows.find(x=>x.date===td.dataset.date), col=Number(td.dataset.col);
+  const isCm=col===L.commentCol; const cell=isCm?null:r.cells[col];
+  const old=isCm?(r.comment||''):(cell.f?cell.f:(cell.v||''));
+  td.innerHTML=`<input ${isCm?'':'inputmode="decimal"'} data-date="${r.date}" data-col="${col}" data-old="${esc(String(old))}" value="${esc(String(old).replace(/^(-?\d+)\.(\d+)$/,'$1,$2'))}">`;
+  const inp=td.firstChild; inp.focus(); inp.select();
+  let done=false;
+  const fin=save=>{if(done)return;done=true; if(save&&inp.value!==inp.dataset.old.replace(/^(-?\d+)\.(\d+)$/,'$1,$2')) saveCell(inp); else renderDays()};
+  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();fin(true)} if(e.key==='Escape') fin(false)};
+  inp.onblur=()=>fin(true);
 }
 
 async function saveCell(inp){
