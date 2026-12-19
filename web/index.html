@@ -305,7 +305,7 @@ function renderCal(){
   document.getElementById('calGrid').innerHTML=h;
 }
 const todayIso = () => { const d = new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
-const ls = {get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const ls = {get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
 
 function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2200)}
 function go(v){document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='add')setTimeout(()=>document.getElementById('fAmount').focus(),50);if(v==='hist')fitTable()}
@@ -337,7 +337,15 @@ async function refresh(manual){
   try{
     const q = ls.get(QKEY,[]);
     const data = q.length ? await call('applyQueue', q) : await call('getData');
-    if(q.length){ls.set(QKEY,[]); toast('Отправлено записей из офлайна: '+q.length)}
+    if(q.length){
+      const current=ls.get(QKEY,[]);
+      if(JSON.stringify(current.slice(0,q.length))!==JSON.stringify(q) ||
+         !ls.set(QKEY,current.slice(q.length))){
+        setSync('Данные отправлены. Проверьте очередь перед повтором');
+        return;
+      }
+      toast('Отправлено записей из офлайна: '+q.length)
+    }
     render(data);
     if(manual) toast('Синхронизировано');
   }catch(e){
@@ -393,7 +401,7 @@ function setType(t){type=t;document.getElementById('tExp').classList.toggle('on'
 async function submitAdd(){
   const raw = document.getElementById('fAmount').value.replace(/\s/g,'').replace(',','.');
   const amount = Number(raw);
-  if(!(amount>0)) return toast('Введите сумму');
+  if(!Number.isFinite(amount)||amount<=0) return toast('Введите сумму');
   const col = type==='inc' ? (D?D.layout.incomeCol:2) : cat;
   if(!col) return toast('Выберите статью');
   const catName = type==='inc' ? 'Начисления' : ((D&&D.layout.categories.find(c=>c.col===col)||{}).name||'');
@@ -415,7 +423,7 @@ async function submitAdd(){
     flash(['dayBox']);
     setTimeout(()=>{ go('home'); flash(['hBalance','tSpent','mSpent','mInc','mDiff','catBars']); window.scrollTo(0,0) }, 1300);
   }catch(e){
-    if(isOffline(e)){const q=ls.get(QKEY,[]);q.push({kind:'add',data});ls.set(QKEY,q);setSync('Нет связи'+qText());
+    if(isOffline(e)){const q=ls.get(QKEY,[]);q.push({kind:'add',data});if(!ls.set(QKEY,q)) return toast('Не сохранено: проверьте память устройства');setSync('Нет связи'+qText());
       res.innerHTML=`<div class="okbox q"><b>⏳ Нет интернета: запись сохранена в очередь</b><div class="row"><span>${fmt(amount)} · ${esc(catName)}</span><span>${eu(data.date)}</span></div><div class="dayl">Отправлю в таблицу автоматически, когда появится связь.</div></div>`;
       document.getElementById('fAmount').value=''; document.getElementById('fComment').value='';}
     else res.innerHTML=`<div class="okbox q"><b>✗ Не записано</b><div class="dayl">${esc(e.message||e)}</div></div>`;
@@ -449,10 +457,10 @@ function renderSafe(){
 }
 async function submitSafe(){
   const amount=Number(document.getElementById('sAmount').value.replace(/\s/g,'').replace(',','.'));
-  if(!(amount>0)) return toast('Введите сумму');
+  if(!Number.isFinite(amount)||amount<=0) return toast('Введите сумму');
   const braw=document.getElementById('sBal').value.replace(/\s/g,'').replace(',','.');
   const bal=sCur!=='MDL'&&braw?Number(braw):null;
-  if(bal!=null&&!(bal>=0)) return toast('Сумма в MDL указана неверно');
+  if(bal!=null&&(!Number.isFinite(bal)||bal<0)) return toast('Сумма в MDL указана неверно');
   const sign=sDir==='in'?1:-1;
   const data={date:sDate||todayIso(),cur:sCur,amount:sign*amount,bal:bal==null?null:sign*bal,comment:document.getElementById('sComment').value};
   const btn=document.getElementById('sBtn'), res=document.getElementById('sResult');
@@ -558,10 +566,11 @@ function editTd(td){
   const L=D.layout, r=D.rows.find(x=>x.date===td.dataset.date), col=Number(td.dataset.col);
   const isCm=col===L.commentCol; const cell=isCm?null:r.cells[col];
   const old=isCm?(r.comment||''):(cell.f?cell.f:(cell.v||''));
-  td.innerHTML=`<input ${isCm?'':'inputmode="decimal"'} data-date="${r.date}" data-col="${col}" data-old="${esc(String(old))}" value="${esc(String(old).replace(/^(-?\d+)\.(\d+)$/,'$1,$2'))}">`;
+  const initial = isCm ? String(old) : String(old).replace(/^(-?\d+)\.(\d+)$/, '$1,$2')
+  td.innerHTML=`<input ${isCm?'':'inputmode="decimal"'} data-date="${r.date}" data-col="${col}" data-old="${esc(String(old))}" value="${esc(initial)}">`;
   const inp=td.firstChild; inp.focus(); inp.select();
   let done=false;
-  const fin=save=>{if(done)return;done=true; if(save&&inp.value!==inp.dataset.old.replace(/^(-?\d+)\.(\d+)$/,'$1,$2')) saveCell(inp); else renderDays()};
+  const fin=save=>{if(done)return;done=true; if(save&&inp.value!==inp.defaultValue) saveCell(inp); else renderDays()}
   inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();fin(true)} if(e.key==='Escape') fin(false)};
   inp.onblur=()=>fin(true);
 }
@@ -574,7 +583,7 @@ async function saveCell(inp){
     const el=document.getElementById('d-'+open); if(el) el.classList.add('open');
     toast('Сохранено');
   }catch(e){
-    if(isOffline(e)){const q=ls.get(QKEY,[]);q.push({kind:'set',data});ls.set(QKEY,q);setSync('Нет связи'+qText());toast('В очереди')}
+    if(isOffline(e)){const q=ls.get(QKEY,[]);q.push({kind:'set',data});if(!ls.set(QKEY,q)) return toast('Не сохранено: проверьте память устройства');setSync('Нет связи'+qText());toast('В очереди')}
     else{toast('Ошибка: '+(e.message||e)); inp.value=inp.dataset.old}
   }
 }
