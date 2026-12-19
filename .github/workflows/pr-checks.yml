@@ -1,0 +1,52 @@
+name: PR checks
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate web scripts and prepare offline assets
+        run: |
+          mkdir -p app/src/main/assets
+          sed 's/__MYMONEY_API_URL__//g;s/__MYMONEY_API_KEY__//g' ../web/index.html > app/src/main/assets/index.html
+          node <<'JS'
+          const html = require('node:fs').readFileSync('app/src/main/assets/index.html', 'utf8')
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+          if (!scripts.length) throw Error('Missing application script')
+          for (const [, source] of scripts) new (require('node:vm').Script)(source)
+          JS
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+          cache-read-only: true
+      - name: Compile, test and lint debug
+        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Check APK contents
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -tq "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files"
+          grep -Fx AndroidManifest.xml "$RUNNER_TEMP/apk-files"
+          grep -Fx classes.dex "$RUNNER_TEMP/apk-files"
+          grep -Fx assets/index.html "$RUNNER_TEMP/apk-files"
