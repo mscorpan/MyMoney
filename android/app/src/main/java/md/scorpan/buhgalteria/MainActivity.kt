@@ -30,7 +30,7 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = true
         }
-        web.setBackgroundColor(0xFF0F0F11.toInt())
+        web.setBackgroundColor(0xFFF4F6F5.toInt())
 
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
